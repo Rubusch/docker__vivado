@@ -6,10 +6,11 @@ FROM ubuntu:22.04 AS final
 ENV DEBIAN_FRONTEND=noninteractive
 
 ARG XILINXVERSION
-ARG USER
-ARG DOXXXER_UID
-ARG DOXXXER_GID
-
+## Generic build user: the image is built once with a fixed, neutral account
+## (xilinx:1000) and serves any host uid at runtime - the entrypoint creates
+## the caller's account on the fly (RUN_USER/RUN_UID/RUN_GID). setup.sh may
+## still override these build args.
+ARG USER=xilinx DOXXXER_UID=1000 DOXXXER_GID=1000
 ENV XILINXVERSION=${XILINXVERSION}
 
 RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
@@ -246,11 +247,15 @@ su "${USER}" -c './xsetup --agree XilinxEULA,3rdPartyEULA --batch Install --conf
 
 if [ -d "/tools/Xilinx/${XILINXVERSION}/data/xicom/cable_drivers/lin64/install_script/install_drivers" ]; then
     cd /tools/Xilinx/${XILINXVERSION}/data/xicom/cable_drivers/lin64/install_script/install_drivers
-    ./install_drivers
+    mkdir -p /tools/Xilinx/.install-logs
+    ./install_drivers > /tools/Xilinx/.install-logs/install_drivers.log 2>&1
 fi
 
 if [ -f "/tools/Xilinx/${XILINXVERSION}/Vitis/scripts/installLibs.sh" ]; then
-    /tools/Xilinx/${XILINXVERSION}/Vitis/scripts/installLibs.sh || true
+    mkdir -p /tools/Xilinx/.install-logs
+    /tools/Xilinx/${XILINXVERSION}/Vitis/scripts/installLibs.sh > /tools/Xilinx/.install-logs/installLibs.log 2>&1 \
+        && echo "installLibs.sh: OK" >> /tools/Xilinx/.install-logs/installLibs.log \
+        || echo "installLibs.sh: FAILED rc=$? (tolerated, see /tools/Xilinx/.install-logs/installLibs.log)" >> /tools/Xilinx/.install-logs/installLibs.log
 fi
 
 ## petalinux
@@ -308,86 +313,62 @@ RUN ln -sf /usr/bin/python3 /usr/bin/python
 RUN pip3 install --no-cache-dir --upgrade pip setuptools wheel && \
     pip3 install --no-cache-dir kas
 
-COPY <<EOF /usr/local/bin/entrypoint.sh
-#!/bin/bash
-set -e
+## ---- runtime compatibility layers (cheap, deliberately BELOW the
+## ---- installer RUN: they must never invalidate the install cache) ----
 
-MY_USER="\$(whoami)"
-MY_HOME="/home/\${MY_USER}"
-WORKSPACE="\${MY_HOME}/workspace"
-XILINXDIR="\${MY_HOME}/.Xilinx"
+## Packages the distrobox init script expects to install on first start;
+## pre-installing here keeps `distrobox create --start` fast and offline-safe.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        xauth \
+        openssh-client \
+        libnss-myhostname \
+        xdelta3 \
+    && rm -rf /var/lib/apt/lists/*
 
-HOST_CONFIG_DIR="/tmp/host_configs"
-if [ -d "\${HOST_CONFIG_DIR}" ]; then
-    echo "=== Synchronizing User Configuration Profiles ==="
-    for cfg_path in "\${HOST_CONFIG_DIR}"/.*; do
-        cfg=\$(basename "\${cfg_path}")
-        if [ "\${cfg}" != "." ] && [ "\${cfg}" != ".." ]; then
-            if [ -f "\${cfg_path}" ]; then
-                echo "Syncing configuration profile: \${cfg}"
-                rm -f "\${MY_HOME}/\${cfg}"
-                cp "\${cfg_path}" "\${MY_HOME}/\${cfg}"
-                chown "\${MY_USER}":"\${MY_USER}" "\${MY_HOME}/\${cfg}"
-            fi
-        fi
-    done
-fi
+## useradd for a very large uid (AD ranges, well over 100 million) would
+## otherwise grow /var/log/lastlog to a ~31 GB sparse file in the writable
+## layer.
+RUN rm -f /var/log/lastlog
 
-INTERNAL_SSH="\${MY_HOME}/.ssh_internal"
-mkdir -p "\${INTERNAL_SSH}"
+## Runtime user provisioning: the (root) entrypoint registers the caller's
+## uid at start; legacy callers that start the container with `-u UID:GID`
+## self-register the uid, which needs writable identity databases. This is
+## a single-purpose build container where every user effectively has sudo.
+RUN chmod 0666 /etc/passwd /etc/group
 
-if [ -d "\${MY_HOME}/.ssh" ]; then
-    cp -rp \${MY_HOME}/.ssh/* "\${INTERNAL_SSH}/" 2>/dev/null || true
-fi
+RUN echo 'ALL ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/build-users && \
+    chmod 0440 /etc/sudoers.d/build-users
 
-sudo chown -R "\${MY_USER}":"\${MY_USER}" "\${INTERNAL_SSH}"
-chmod 700 "\${INTERNAL_SSH}"
-if [ -f "\${INTERNAL_SSH}/id_rsa" ]; then chmod 600 "\${INTERNAL_SSH}/id_rsa"; fi
-if [ -f "\${INTERNAL_SSH}/id_ed25519" ]; then chmod 600 "\${INTERNAL_SSH}/id_ed25519"; fi
+## Opt-in environment for login shells (distrobox, `bash -l`): bare container
+## shells and kas builds stay free of the Xilinx PATH unless VIVADO_AUTOENV=1.
+COPY --chmod=0644 zz-xilinx-env.sh /etc/profile.d/zz-xilinx-env.sh
 
-cat << 'SSHCFG' > "\${INTERNAL_SSH}/config"
-Host *
-    StrictHostKeyChecking accept-new
-    UpdateHostKeys yes
-    UserKnownHostsFile ~/.ssh_internal/known_hosts
-SSHCFG
-chmod 600 "\${INTERNAL_SSH}/config"
+## OCI labels - deliberately BELOW the installer RUN: any
+## instruction placed above it invalidates the multi-hour install cache.
+## revision: bump when the runtime contract (entrypoint, env file, layout)
+## changes; checked by setup.sh doctor.
+LABEL org.opencontainers.image.title="vivado-${XILINXVERSION}" \
+      org.opencontainers.image.version="${XILINXVERSION}" \
+      org.opencontainers.image.revision="dev-2026-12-17-1"
 
-echo "=== Initializing Development Environment ==="
+COPY xilinx-env /usr/local/etc/xilinx-env.sh
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 
-if [ -e "\${MY_HOME}/.gitconfig" ] && [ "\${MY_USER}" != "\$(stat -c %U "\${MY_HOME}/.gitconfig")" ]; then
-    echo "Adjusting permissions for gitconfig..."
-    sudo chown "\${MY_USER}":"\${MY_USER}" "\${MY_HOME}/.gitconfig"
-fi
+## the entrypoint defaults RUN_USER to the baked build user:
+ENV BUILD_USER=${USER}
 
-if [ -d "\${WORKSPACE}" ] && [ "\${MY_USER}" != "\$(stat -c %U "\${WORKSPACE}")" ]; then
-    echo "Adjusting permissions for workspace..."
-    sudo chown "\${MY_USER}":"\${MY_USER}" -R "\${WORKSPACE}"
-fi
-
-if [ -d "\${XILINXDIR}" ] && [ "\${MY_USER}" != "\$(stat -c %U "\${XILINXDIR}")" ]; then
-    echo "Adjusting permissions for .Xilinx..."
-    sudo chown "\${MY_USER}":"\${MY_USER}" -R "\${XILINXDIR}"
-fi
-
-export SSH_OPTS="-F \${INTERNAL_SSH}/config"
-alias ssh="ssh -F \${INTERNAL_SSH}/config"
-alias git="GIT_SSH_COMMAND='ssh -F \${INTERNAL_SSH}/config' git"
-
-echo "=== Environment Ready ==="
-echo
-
-exec "\$@"
-EOF
-
-RUN chmod +x /usr/local/bin/entrypoint.sh
-
+## Per-user BitBake defaults kept from this branch (default build user's
+## home; runtime users bring their own conf): rm_work keeps Yocto sstate lean
 RUN mkdir -p /home/${USER}/.bitbake && \
     echo 'INHERIT += "rm_work"' > /home/${USER}/.bitbake/site.conf && \
     chown -R ${USER}:${USER} /home/${USER}/.bitbake
 
-USER $USER
-WORKDIR /home/$USER
+## Stay root at container start: the entrypoint provisions the runtime user
+## and drops privileges with setpriv. (Bare `docker run` without the
+## entrypoint then also runs as root - acceptable for a build tool.)
+USER root
+WORKDIR /
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["/bin/bash"]
