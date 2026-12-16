@@ -1,0 +1,174 @@
+#!/bin/bash
+# vivado-exec - run one command inside a throwaway Vivado 2021.1 container.
+#
+# The repo-local counterpart of the global 'xilinx-<version>-exec' wrapper:
+# every call starts a fresh container through './setup.sh run' and removes
+# it on exit.
+# Only files persist; 'cd' and exported variables do not survive between
+# calls, so chain dependent steps with && inside one invocation.
+#
+# Usage:
+#   vivado-exec [options] 'shell command'
+#   echo 'shell command' | vivado-exec [options]
+#
+# Options:
+#   --image NAME     container image (env VIVADO_IMAGE; default vivado-<ver>)
+#   --timeout SECS   SIGINT -> TERM -> KILL the container, exit 124
+#   --label TEXT     attach a vivado.label=<text> label
+#   --workdir DIR    run in DIR; a host path under docker/workspace/ is
+#                    translated to the matching container path
+#   --no-env         skip sourcing the Xilinx environment (faster probes;
+#                    default: load it, exactly like an interactive shell)
+#   --dry-run        print the command and exit 0 (starts no container)
+#   -h, --help       this help
+#
+# Environment:
+#   VIVADO_IMAGE     image name (weaker than --image)
+#   VIVADO_SETUP_DIR repo root holding setup.sh (default: this script's repo)
+#   TERM             passed through; defaults to dumb for parseable output
+#
+# Exit codes:
+#   payload's / docker's status, plus:
+#   2    usage error            64  missing option value
+#   65   image missing          124 timeout (container was killed)
+#   125  wrapper/infrastructure error
+#
+# Notes:
+#   - stdout and stderr are merged; keep machine-parseable output free of
+#     banners (the current production image still prints an entrypoint
+#     banner until it is rebuilt from this tree).
+#   - hw_server/JTAG: only one hw_server (port 3121) per host - parallel
+#     vivado-exec calls are fine, two JTAG users are not.
+
+set -u
+
+script_name="$(basename "$0")"
+
+usage() {
+    awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"
+}
+
+die()   { echo "${script_name}: $*" >&2; exit 125; }
+badarg(){ echo "${script_name}: $*" >&2; exit 2; }
+needval() { [ $# -ge 2 ] || { echo "${script_name}: $1 needs a value" >&2; exit 64; }; }
+
+IMAGE="${VIVADO_IMAGE:-}"
+TIMEOUT=""
+LABEL=""
+WORKDIR=""
+NO_ENV=0
+DRY_RUN=0
+
+PAYLOAD_ARGS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help)   usage; exit 0 ;;
+        --image)     needval "$@"; IMAGE="$2"; shift 2 ;;
+        --timeout)   needval "$@"; TIMEOUT="$2"; shift 2 ;;
+        --label)     needval "$@"; LABEL="$2"; shift 2 ;;
+        --workdir)   needval "$@"; WORKDIR="$2"; shift 2 ;;
+        --no-env)    NO_ENV=1; shift ;;
+        --dry-run)   DRY_RUN=1; shift ;;
+        --)          shift; PAYLOAD_ARGS+=("$@"); break ;;
+        -*)          badarg "unknown option '$1' (see --help)" ;;
+        *)           PAYLOAD_ARGS+=("$1"); shift ;;
+    esac
+done
+
+if [ ${#PAYLOAD_ARGS[@]} -gt 0 ]; then
+    PAYLOAD="${PAYLOAD_ARGS[*]}"
+else
+    PAYLOAD="$(cat)"
+fi
+[ -n "${PAYLOAD//[[:space:]]/}" ] || badarg "empty command (pass as argument or on stdin)"
+
+if [ -n "${TIMEOUT}" ] && ! printf '%s' "${TIMEOUT}" | grep -Eq '^[1-9][0-9]*$'; then
+    badarg "--timeout wants a positive integer of seconds"
+fi
+
+## ------------------------------------------------------------ repo / setup
+REPO="${VIVADO_SETUP_DIR:-$(cd "$(dirname "$(readlink -f "$0")")/../../../.." && pwd)}"
+SETUP="${REPO}/setup.sh"
+[ -x "${SETUP}" ] || [ -f "${SETUP}" ] || die "setup.sh not found at ${SETUP} (set VIVADO_SETUP_DIR)"
+
+SETUP_CMD=(/bin/sh "${SETUP}")
+ENV_PREFIX=()
+[ -n "${IMAGE}" ] && ENV_PREFIX=(env "VIVADO_IMAGE=${IMAGE}")
+
+## ------------------------------------------------------------------ payload
+# Non-interactive bash in the container never reads .bashrc, so load the
+# same environment an interactive shell would: the image's quiet loader,
+# with a direct settings64.sh fallback for images that predate it.
+ENV_SNIPPET=""
+if [ "${NO_ENV}" -eq 0 ]; then
+    ENV_SNIPPET='. /usr/local/etc/xilinx-env.sh 2>/dev/null || { s=$(ls /tools/Xilinx/*/Vivado/settings64.sh /tools/Xilinx/Vivado/*/settings64.sh 2>/dev/null | head -n 1); [ -n "${s}" ] && . "${s}"; }; '
+fi
+INNER="${ENV_SNIPPET}${PAYLOAD}"
+
+RUN_ARGS=(run)
+[ -n "${LABEL}" ]   && RUN_ARGS+=(--label "${LABEL}")
+[ -n "${WORKDIR}" ] && RUN_ARGS+=(--workdir "${WORKDIR}")
+
+if [ "${DRY_RUN}" -eq 1 ]; then
+    printf '%q ' "${ENV_PREFIX[@]}" "${SETUP_CMD[@]}" "${RUN_ARGS[@]}" -- bash -c "${INNER}"
+    echo
+    exit 0
+fi
+
+## --------------------------------------------------------- run + watchdog
+# own-container timeout ladder: SIGINT (Ctrl-C equivalent), then TERM,
+# then KILL; docker run itself is never killed, so --rm cleanup still runs.
+RUNTMP="$(mktemp -d "${TMPDIR:-/tmp}/vivado-exec.XXXXXX")" || die "mktemp failed"
+CIDFILE="${RUNTMP}/cid"   # docker wants to create the cidfile itself
+trap 'rm -rf "${RUNTMP}"' EXIT
+
+RUN_ARGS+=(--cidfile "${CIDFILE}")
+"${ENV_PREFIX[@]}" "${SETUP_CMD[@]}" "${RUN_ARGS[@]}" -- bash -c "${INNER}" &
+RUN_PID=$!
+
+KILLED=0
+TIMEOUT="${TIMEOUT:-0}"
+
+stop_container() { # signal
+    local cid
+    cid="$(cat "${CIDFILE}" 2>/dev/null || true)"
+    [ -n "${cid}" ] && docker kill --signal="$1" "${cid}" > /dev/null 2>&1
+}
+
+(
+    [ "${TIMEOUT}" -gt 0 ] || exit 0
+    end=$(( $(date +%s) + TIMEOUT ))
+    while [ "$(date +%s)" -lt "${end}" ]; do
+        kill -0 "${RUN_PID}" 2>/dev/null || exit 0
+        sleep 0.5
+    done
+    kill -0 "${RUN_PID}" 2>/dev/null || exit 0
+    touch "${RUNTMP}/timeout"
+    stop_container INT  || true
+    sleep 2
+    kill -0 "${RUN_PID}" 2>/dev/null || exit 0
+    stop_container TERM || true
+    sleep 2
+    kill -0 "${RUN_PID}" 2>/dev/null || exit 0
+    stop_container KILL || true
+) &
+WATCH_PID=$!
+
+# forward interactive ^C/^TERM to the container, then wait for the run
+forward() { stop_container INT || true; }
+trap forward INT TERM
+
+set +e
+wait "${RUN_PID}"
+RC=$?
+set -e
+
+kill "${WATCH_PID}" 2>/dev/null || true
+wait "${WATCH_PID}" 2>/dev/null || true
+
+if [ -f "${RUNTMP}/timeout" ]; then
+    echo "${script_name}: timed out after ${TIMEOUT}s" >&2
+    exit 124
+fi
+
+exit $(( RC & 255 ))
