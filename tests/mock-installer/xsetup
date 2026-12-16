@@ -1,0 +1,105 @@
+#!/bin/sh
+# xsetup - fake AMD installer driver (mock-installer fixture).
+#
+# The real xsetup drives the AMD installer GUI/console. The Dockerfile
+# installer RUN only needs three behaviors, all exercised here so the
+# real Dockerfile code path runs unmodified against this fixture:
+#
+#   ./xsetup -b ConfigGen        -> must print "Please choose:"  (expect hook)
+#   ./xsetup -b AuthTokenGen     -> silent ok                   (web installer)
+#   ./xsetup --agree ... --batch Install --config FILE
+#                                -> parses Destination= from FILE and
+#                                   builds a real-like tree:
+#                                     $DEST/$VER/Vivado/{bin,settings64.sh}
+#                                     $DEST/$VER/Vitis/{bin,settings64.sh}
+#                                     $DEST/$VER/{DocNav,data,lnx64,tps,xic}
+#                                     $DEST/.mock                (marker)
+#
+# Tool stubs cover the full real-image tool list (kas comes from pip and
+# is real): vivado vitis xsdb xsct hw_server bootgen sdtgen lopper v++ vitis-run
+set -e
+
+VERSION="${XILINXVERSION:-2022.2}"
+TOOLS="vivado vitis xsdb xsct hw_server bootgen sdtgen lopper v++ vitis-run"
+
+case "$1 $2" in
+    "-b ConfigGen")
+        echo "Please choose:"
+        exit 0
+        ;;
+    "-b AuthTokenGen")
+        exit 0
+        ;;
+esac
+
+config=""
+while [ $# -gt 0 ]; do
+    if [ "$1" = "--config" ]; then
+        config="$2"
+        break
+    fi
+    shift
+done
+
+if [ -z "${config}" ] || [ ! -f "${config}" ]; then
+    echo "xsetup(mock): expected '--config FILE' (got '${config:-none}')" >&2
+    exit 1
+fi
+
+DEST="$(sed -n 's|^Destination=||p' "${config}" | head -n 1)"
+if [ -z "${DEST}" ]; then
+    echo "xsetup(mock): no Destination= line in ${config}" >&2
+    exit 1
+fi
+
+echo "xsetup(mock): installing fake ${VERSION} tree into ${DEST}"
+
+INST="${DEST}/${VERSION}"
+mkdir -p "${INST}/Vivado/bin" "${INST}/Vitis/bin" \
+         "${INST}/DocNav" "${INST}/data" "${INST}/lnx64" \
+         "${INST}/tps" "${INST}/xic"
+
+cat > "${DEST}/.mock" <<'MARKER'
+mock-installer fixture - not a real AMD installation
+MARKER
+
+# settings64.sh: sourced, never prints; exports the variables the real
+# one sets (XILINX_VIVADO/XILINX_VITIS/XILINX_HLS/PATH/PYTHONPATH) and
+# puts BOTH bin directories on PATH, as the real Vivado one does.
+cat > "${INST}/Vivado/settings64.sh" <<EOF
+# (mock) Vivado settings64.sh
+if [ -z "\${XILINX_VIVADO_SET:-}" ]; then
+    export XILINX_VIVADO="${INST}/Vivado"
+    export XILINX_VITIS="${INST}/Vitis"
+    export XILINX_HLS="${INST}/Vitis"
+    export PATH="\${XILINX_VIVADO}/bin:\${XILINX_VITIS}/bin:\${PATH}"
+    export PYTHONPATH="\${XILINX_VIVADO}/data/python/tcl_interpreter/\${XILINXVitisPython:-py313}:\${PYTHONPATH}"
+    export XILINX_VIVADO_SET=1
+fi
+EOF
+
+cat > "${INST}/Vitis/settings64.sh" <<EOF
+# (mock) Vitis settings64.sh
+if [ -z "\${XILINX_VITIS_SET:-}" ]; then
+    export XILINX_VITIS="${INST}/Vitis"
+    export PATH="\${XILINX_VITIS}/bin:\${PATH}"
+    export XILINX_VITIS_SET=1
+fi
+EOF
+
+for t in ${TOOLS}; do
+    cat > "${INST}/Vitis/bin/${t}" <<EOF
+#!/bin/sh
+echo "${t} (mock ${VERSION}) [\$*]"
+exit 0
+EOF
+    chmod +x "${INST}/Vitis/bin/${t}"
+done
+cat > "${INST}/Vivado/bin/vivado" <<EOF
+#!/bin/sh
+echo "Vivado Simulator (mock ${VERSION}) [\$\*]"
+exit 0
+EOF
+chmod +x "${INST}/Vivado/bin/vivado"
+
+echo "xsetup(mock): done"
