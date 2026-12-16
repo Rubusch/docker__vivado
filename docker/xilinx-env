@@ -1,0 +1,35 @@
+# Quiet loader for the AMD tools environment (sourced, never prints).
+#
+# Sourced by:
+#   - docker/configs/.bashrc  (interactive shells)
+#   - vivado-exec payloads    (non-interactive; .bashrc returns early there)
+#   - /etc/profile.d/zz-xilinx-env.sh (login shells, opt-in via VIVADO_AUTOENV)
+#
+# Release-agnostic: finds the Vivado settings64.sh in both AMD install
+# layouts - 2025+ (/tools/Xilinx/<version>/Vivado) and pre-2025
+# (/tools/Xilinx/Vivado/<version>) - and sources the optional PetaLinux
+# environment (/tools/petalinux/<version>) that older branches install.
+# The preferred version comes from $XILINXVERSION (image ENV / docker -e);
+# without it, the newest installed version wins.
+if [ -f "${HOME}/.petalinux-sys.env" ]; then
+    . "${HOME}/.petalinux-sys.env"
+fi
+
+_plx="/tools/petalinux/${XILINXVERSION:-}/settings.sh"
+if [ ! -f "${_plx}" ]; then
+    _plx="$(ls -d /tools/petalinux/* 2>/dev/null | sort -V | tail -n 1)"
+    _plx="${_plx:+${_plx}/settings.sh}"
+fi
+[ -f "${_plx}" ] && . "${_plx}"
+
+_xset="/tools/Xilinx/${XILINXVERSION:-}/Vivado/settings64.sh"
+if [ ! -f "${_xset}" ]; then
+    _xset="/tools/Xilinx/Vivado/${XILINXVERSION:-}/settings64.sh"
+fi
+if [ ! -f "${_xset}" ]; then
+    _xdir="$( { ls -d /tools/Xilinx/[0-9]*/Vivado /tools/Xilinx/Vivado/[0-9]* 2>/dev/null; } | sort -V | tail -n 1)"
+    _xset="${_xdir:+${_xdir}/settings64.sh}"
+fi
+[ -f "${_xset}" ] && . "${_xset}"
+
+unset _plx _xset _xdir
