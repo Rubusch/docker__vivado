@@ -1,0 +1,12 @@
+## keep the build context minimal and stable:
+## workspace/ holds multi-hundred-GB user trees, never part of the build
+workspace/
+configs/.Xilinx/
+.env
+
+## editor leftovers / backups
+*~
+*#
+*.orig
+*.swp
+Dockerfile.orig
