@@ -104,10 +104,21 @@ fi
 
 ## xilinx setup
 export EN_SYS_ENV="/home/${USER}/.petalinux-sys.env"
-source "${EN_SYS_ENV}"
 
-## xilinx environment
-source "/tools/Xilinx/2026.2/Vivado/settings64.sh"
+## xilinx environment - loaded through the image's quiet loader, which
+## sources .petalinux-sys.env plus the Vivado settings64.sh (both the 2025+
+## and the pre-2025 install layout). The direct fallback keeps this config
+## usable with older images that predate /usr/local/etc/xilinx-env.sh.
+if [ -f /usr/local/etc/xilinx-env.sh ]; then
+    . /usr/local/etc/xilinx-env.sh
+else
+    [ -f "${EN_SYS_ENV}" ] && . "${EN_SYS_ENV}"
+    for _xset in "/tools/Xilinx/${XILINXVERSION:-}/Vivado/settings64.sh" \
+                 "/tools/Xilinx/Vivado/${XILINXVERSION:-}/settings64.sh"; do
+        if [ -f "${_xset}" ]; then . "${_xset}"; break; fi
+    done
+    unset _xset
+fi
 
 echo "setting environment"
 echo "PATH=${PATH}"
