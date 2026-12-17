@@ -19,7 +19,6 @@ RUN dpkg --add-architecture i386 \
     && apt-get update && apt-get install -y \
     libxcb-shape0-dev \
     libxcb-xinerama0-dev \
-    apt-file \
     aptitude \
     autoconf \
     automake \
@@ -32,7 +31,6 @@ RUN dpkg --add-architecture i386 \
     bzip2 \
     chrpath \
     cmake \
-    colordiff \
     cpio \
     curl \
     debianutils \
@@ -41,9 +39,7 @@ RUN dpkg --add-architecture i386 \
     dos2unix \
     doxygen \
     dpkg-dev:i386 \
-    emacs \
     expect \
-    exuberant-ctags \
     fakeroot \
     file \
     flex \
@@ -52,7 +48,6 @@ RUN dpkg --add-architecture i386 \
     gcc \
     gcc-multilib \
     git \
-    git-all \
     gnupg \
     google-perftools \
     graphviz \
@@ -76,7 +71,6 @@ RUN dpkg --add-architecture i386 \
     libgl1-mesa-glx \
     libglu1-mesa-dev \
     libgtk2.0-0:i386 \
-    liblz4-tool \
     libncurses5 \
     libncurses5-dev \
     libncurses5:i386 \
@@ -108,7 +102,6 @@ RUN dpkg --add-architecture i386 \
     libxtst6 \
     locales \
     make \
-    mc \
     mercurial \
     mesa-common-dev \
     mtd-utils \
@@ -123,7 +116,6 @@ RUN dpkg --add-architecture i386 \
     pax \
     perl \
     psmisc \
-    putty \
     pylint \
     python \
     python3-all \
@@ -144,7 +136,6 @@ RUN dpkg --add-architecture i386 \
     texinfo \
     tftpd \
     tig \
-    tofrodos \
     tree \
     u-boot-tools \
     udev \
@@ -154,7 +145,6 @@ RUN dpkg --add-architecture i386 \
     wget \
     x11-apps \
     x11-utils \
-    xfce4 \
     xinetd \
     xmlto \
     xterm \
