@@ -15,7 +15,6 @@ ENV XILINXVERSION=${XILINXVERSION}
 
 RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     '^libxcb.*-dev' \
-    apt-file \
     aptitude \
     autoconf \
     automake \
@@ -29,7 +28,6 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     bzip2 \
     chrpath \
     cmake \
-    colordiff \
     cpio \
     curl \
     debianutils \
@@ -38,9 +36,7 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     dos2unix \
     doxygen \
     dpkg-dev:i386 \
-    emacs \
     expect \
-    exuberant-ctags \
     fakeroot \
     file \
     flex \
@@ -49,7 +45,6 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     gcc \
     gcc-multilib \
     git \
-    git-all \
     gnupg \
     google-perftools \
     graphviz \
@@ -71,7 +66,6 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     libgl1-mesa-glx \
     libglu1-mesa-dev \
     libgtk2.0-0:i386 \
-    liblz4-tool \
     libncurses5 \
     libncurses5-dev \
     libncurses5:i386 \
@@ -106,7 +100,6 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     locales \
     lz4 \
     make \
-    mc \
     mercurial \
     mesa-common-dev \
     mtd-utils \
@@ -121,7 +114,6 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     pax \
     perl \
     psmisc \
-    putty \
     pylint \
     python3-all \
     python3-dialog \
@@ -141,7 +133,6 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     texinfo \
     tftpd \
     tig \
-    tofrodos \
     tree \
     u-boot-tools \
     udev \
@@ -151,7 +142,6 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y \
     wget \
     x11-apps \
     x11-utils \
-    xfce4 \
     xinetd \
     xmlto \
     xterm \
