@@ -254,6 +254,14 @@ cmd_build() {
         die "No valid .bin or .tar installer found for version ${VERSION} in '${DOWNLOADDIR}'"
     fi
 
+    ## this branch bakes PetaLinux into the image (the Dockerfile RUN that is
+    ## cached BELOW the long Vivado install requires it): fail fast here.
+    petalinux_bin=$(find "${DOWNLOADDIR}/" -name "petalinux-v${VERSION}-*-installer.run" 2>/dev/null | head -n 1)
+    if [ -z "${petalinux_bin}" ]; then
+        die "No petalinux-v${VERSION}-*-installer.run file found in '${DOWNLOADDIR}'"
+    fi
+    chmod a+x "${petalinux_bin}"
+
     docker build \
         --tag "${IMAGE}" \
         --build-context installer="${DOWNLOADDIR}/" \
