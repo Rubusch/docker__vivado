@@ -21,7 +21,6 @@ RUN apt-get update && apt-get install -y wget software-properties-common && \
 
 RUN apt-get install -y \
     '^libxcb.*-dev' \
-    apt-file \
     aptitude \
     autoconf \
     automake \
@@ -35,7 +34,6 @@ RUN apt-get install -y \
     bzip2 \
     chrpath \
     cmake \
-    colordiff \
     cpio \
     curl \
     debianutils \
@@ -44,9 +42,7 @@ RUN apt-get install -y \
     dos2unix \
     doxygen \
     dpkg-dev:i386 \
-    emacs \
     expect \
-    exuberant-ctags \
     fakeroot \
     file \
     flex \
@@ -55,7 +51,6 @@ RUN apt-get install -y \
     gcc \
     gcc-multilib \
     git \
-    git-all \
     gnupg \
     google-perftools \
     graphviz \
@@ -78,7 +73,6 @@ RUN apt-get install -y \
     libgl1-mesa-dri \
     libglu1-mesa-dev \
     libgtk2.0-0:i386 \
-    liblz4-tool \
     libncurses6 \
     libncurses5-dev \
     libncursesw5-dev \
@@ -111,7 +105,6 @@ RUN apt-get install -y \
     locales \
     lz4 \
     make \
-    mc \
     mercurial \
     mesa-common-dev \
     mtd-utils \
@@ -125,7 +118,6 @@ RUN apt-get install -y \
     pax \
     perl \
     psmisc \
-    putty \
     pylint \
     python3-all \
     python3-dialog \
@@ -144,7 +136,6 @@ RUN apt-get install -y \
     tar \
     texinfo \
     tig \
-    tofrodos \
     tree \
     u-boot-tools \
     udev \
@@ -154,7 +145,6 @@ RUN apt-get install -y \
     wget \
     x11-apps \
     x11-utils \
-    xfce4 \
     xinetd \
     xmlto \
     xterm \
