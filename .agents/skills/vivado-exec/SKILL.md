@@ -16,6 +16,10 @@ description: Run commands inside the AMD Vivado/Vitis 2022.1 container
 - Each call starts a **fresh throwaway container** (`./setup.sh run`) and
   removes it on exit. Only files persist; `cd` and exported variables do not
   survive between calls - chain dependent steps with `&&` in one invocation.
+- Only `~/workspace` (= `docker/workspace/` in this checkout) and the dotdirs
+  under home are bind-mounted: writes to the container's `/tmp` (or anywhere
+  else outside those mounts) are lost when the call ends. Stage scratch files
+  under `~/workspace`, not `/tmp`.
 - Parallel calls are safe: every run container gets its own name. The
   interactive session (`./setup.sh`, exclusive container name) never collides
   with them and refuses to start twice.
@@ -41,9 +45,9 @@ vivado-exec --dry-run 'echo hi'                            # show the command
 | Option | Effect |
 |:--|:--|
 | `--image NAME` | override image (env `VIVADO_IMAGE` also works) |
-| `--timeout SECS` | SIGINT → TERM → KILL the container, then exit 124 |
+| `--timeout SECS` | SIGINT → TERM → KILL the container, then exit 124; `0` or omitted = no timeout |
 | `--label TEXT` | label the run container (visible in `docker ps`, `doctor`) |
-| `--workdir DIR` | `-w`; host paths under `docker/workspace/` map to the container |
+| `--workdir DIR` | `-w`; default is the container home (`/home/$USER`); relative DIRs resolve against the caller's directory, host paths under `docker/workspace/` map to the container |
 | `--no-env` | skip sourcing the Xilinx environment |
 | `--dry-run` | print the constructed command, start nothing |
 
