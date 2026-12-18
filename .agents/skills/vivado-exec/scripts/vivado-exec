@@ -13,9 +13,12 @@
 # Options:
 #   --image NAME     container image (env VIVADO_IMAGE; default vivado-<ver>)
 #   --timeout SECS   SIGINT -> TERM -> KILL the container, exit 124
+#                    (0 or omitted: no timeout)
 #   --label TEXT     attach a vivado.label=<text> label
-#   --workdir DIR    run in DIR; a host path under docker/workspace/ is
-#                    translated to the matching container path
+#   --workdir DIR    run in DIR; default is the container home; a relative
+#                    DIR is resolved against the caller's directory and a
+#                    host path under docker/workspace/ is translated to the
+#                    matching container path
 #   --no-env         skip sourcing the Xilinx environment (faster probes;
 #                    default: load it, exactly like an interactive shell)
 #   --dry-run        print the command and exit 0 (starts no container)
@@ -81,8 +84,8 @@ else
 fi
 [ -n "${PAYLOAD//[[:space:]]/}" ] || badarg "empty command (pass as argument or on stdin)"
 
-if [ -n "${TIMEOUT}" ] && ! printf '%s' "${TIMEOUT}" | grep -Eq '^[1-9][0-9]*$'; then
-    badarg "--timeout wants a positive integer of seconds"
+if [ -n "${TIMEOUT}" ] && ! printf '%s' "${TIMEOUT}" | grep -Eq '^[0-9]+$'; then
+    badarg "--timeout wants a non-negative integer of seconds (0 = no timeout)"
 fi
 
 ## ------------------------------------------------------------ repo / setup
