@@ -216,6 +216,11 @@ level_static() {
     grep -q -- '-w "/home/${RUN_USER}"' setup.sh \
         && pass "setup.sh: shell default -w home" \
         || fail "setup.sh: shell default -w home" "-w /home/\${RUN_USER} missing"
+    # installer dir: normalized so find/--build-context append exactly one
+    # trailing slash (needed to traverse a symlinked DOWNLOADDIR)
+    grep -q -- 'DOWNLOADDIR="${DOWNLOADDIR%/}"' setup.sh \
+        && pass "setup.sh: DOWNLOADDIR normalized (one trailing slash at use sites)" \
+        || fail "setup.sh: DOWNLOADDIR normalized" 'trailing-slash normalization missing'
 
     if command -v shellcheck > /dev/null 2>&1; then
         expect_rc "shellcheck (warnings not fatal? see log)" 0 \
