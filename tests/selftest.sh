@@ -209,6 +209,13 @@ level_static() {
     fi
     expect_rc "vivado-exec missing option value -> 64" 64 "${EXEC_BIN}" --timeout
     expect_rc "vivado-exec unknown option -> 2" 2 "${EXEC_BIN}" --bogus
+    expect_rc "vivado-exec --timeout 0 accepted" 0 "${EXEC_BIN}" --dry-run --timeout 0 echo hi
+    expect_rc "vivado-exec --timeout -5 -> 2" 2 "${EXEC_BIN}" --dry-run --timeout -5 echo hi
+    expect_rc "vivado-exec --timeout abc -> 2" 2 "${EXEC_BIN}" --dry-run --timeout abc echo hi
+    # run/shell default to the container home: image WORKDIR is /
+    grep -q -- '-w "/home/${RUN_USER}"' setup.sh \
+        && pass "setup.sh: shell default -w home" \
+        || fail "setup.sh: shell default -w home" "-w /home/\${RUN_USER} missing"
 
     if command -v shellcheck > /dev/null 2>&1; then
         expect_rc "shellcheck (warnings not fatal? see log)" 0 \
@@ -220,6 +227,8 @@ level_static() {
 
 ## --------------------------------------------------------------------- mock
 run_mock()  { VIVADO_IMAGE="${MOCK_IMAGE}" ./setup.sh run --label "${SEL_LABEL_VAL}" -- "$@"; }
+run_mock_wd() { local wd="$1"; shift; VIVADO_IMAGE="${MOCK_IMAGE}" ./setup.sh run \
+                    --label "${SEL_LABEL_VAL}" --workdir "${wd}" -- "$@"; }
 exec_mock() { VIVADO_IMAGE="${MOCK_IMAGE}" "${EXEC_BIN}" --label "${SEL_LABEL_VAL}" "$@"; }
 
 level_mock() {
@@ -257,6 +266,16 @@ level_mock() {
     expect_rc "settings stubs present" 0 run_mock test -x /tools/Xilinx/"${VERSION}"/Vivado/bin/vivado
     expect_rc "bare run has NO Xilinx env" 0 run_mock bash -c '! command -v vivado'
     expect_out "silent entrypoint (mock)" "sentinel" run_mock echo sentinel
+
+    # ---- working directory: default home, --workdir resolution ----
+    expect_out "workdir: default cwd is the container home" "/home/$(whoami)" \
+        run_mock pwd
+    expect_out "workdir: host workspace path maps to container" "/home/$(whoami)/workspace" \
+        run_mock_wd "${REPO}/docker/workspace" pwd
+    expect_out "workdir: relative --workdir resolves from the caller's dir" \
+        "/home/$(whoami)/workspace" \
+        bash -c "cd docker && VIVADO_IMAGE='${MOCK_IMAGE}' ../setup.sh run \
+                 --label '${SEL_LABEL_VAL}' --workdir workspace -- pwd"
 
     # environment loads through xilinx-env
     expect_rc "env: vivado resolves after source" 0 \
