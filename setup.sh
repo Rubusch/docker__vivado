@@ -19,8 +19,11 @@
 # Options for run (before --):
 #   --label TEXT      label the run container (shown in docker ps / doctor)
 #   --cidfile FILE    write the container id to FILE (for external killers)
-#   --workdir DIR     docker -w; a host path under ${DOCKERDIR}/workspace/
-#                     is translated to the matching container path
+#   --workdir DIR     docker -w; default /home/$USER (the entrypoint-
+#                     provisioned home). A relative DIR is resolved against
+#                     the caller's directory; a host path under
+#                     ${DOCKERDIR}/workspace/ is translated to the matching
+#                     container path
 #
 # Environment:
 #   VIVADO_IMAGE       image name (default: vivado-<XILINXVERSION>)
@@ -53,6 +56,9 @@ set -e
 die() { echo "setup.sh: $*" >&2; exit 1; }
 
 TOPDIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+## caller's cwd, captured before the cd below: run --workdir resolves
+## relative paths against the directory setup.sh was invoked from
+CALLER_PWD="$(pwd)"
 cd "${TOPDIR}"
 
 ## release hygiene: never work the container definition from 'main'
@@ -175,6 +181,7 @@ cmd_shell() {
         --name "${CONTAINER}" \
         --label "${LABEL_KEY}=dev" \
         "${tty_flag}" \
+        -w "/home/${RUN_USER}" \
         "${IMAGE}" /bin/bash
 }
 
@@ -210,12 +217,19 @@ cmd_run() {
         mkdir -p "$(dirname "${cidfile}")"
         DOCKER_ARGS+=(--cidfile "${cidfile}")
     fi
-    if [ -n "${workdir}" ]; then
+    ## land in the entrypoint-provisioned home, as the pre-rework image's
+    ## WORKDIR /home/$USER did; without -w the container would start in the
+    ## image's WORKDIR (/).
+    if [ -z "${workdir}" ]; then
+        DOCKER_ARGS+=(-w "/home/${RUN_USER}")
+    else
         case "${workdir}" in
-            "${WORKSPACE_HOST}")      cw="${WS_CONTAINER}" ;;
-            "${WORKSPACE_HOST}"/*)   cw="${WS_CONTAINER}/${workdir#"${WORKSPACE_HOST}/"}" ;;
-            /*)                       cw="${workdir}" ;;
-            *)  die "run --workdir: must be an absolute host or container path" ;;
+            /*) cw="${workdir}" ;;
+            *)  cw="${CALLER_PWD}/${workdir}" ;;
+        esac
+        case "${cw}" in
+            "${WORKSPACE_HOST}")   cw="${WS_CONTAINER}" ;;
+            "${WORKSPACE_HOST}"/*) cw="${WS_CONTAINER}/${cw#"${WORKSPACE_HOST}/"}" ;;
         esac
         DOCKER_ARGS+=(-w "${cw}")
     fi
