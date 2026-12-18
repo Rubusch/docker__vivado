@@ -31,7 +31,8 @@ vivado-exec --workdir docker/workspace/<builder> 'kas build <cfg>'
 - A full image build takes far longer than the exec default; give it a big
   `--timeout` or run it detached (background shell) and poll log files.
 - Redirect bitbake output to a log file and tail on failure - never stream
-  megabytes through the exec pipe.
+  megabytes through the exec pipe. Put the logs under `~/workspace/logs/`:
+  the container's `/tmp` dies with every vivado-exec call.
 - One heavyweight job at a time on this host: no second full build, and no
   hardware-in-the-loop (HIL) flashing, while a build runs.
 
@@ -45,3 +46,7 @@ vivado-exec --workdir docker/workspace/<builder> 'kas build <cfg>'
   26.04 base); if a native build complains about `GLIBCXX`, check this
   first.
 - Disk: builds live on `/` - `setup.sh doctor` warns below 250 GB free.
+- Variable inspection: prefer `bitbake-getvar VAR [-r recipe]` over
+  `bitbake -e` (which parses and prints the whole environment). Standalone
+  multiconfig recipes need the mc prefix, e.g.
+  `bitbake-getvar -r mc:<machine>-fsbl:fsbl-firmware SRC_URI`.
