@@ -29,7 +29,8 @@
 #   VIVADO_IMAGE       image name (default: vivado-<XILINXVERSION>)
 #   VIVADO_PULL_IMAGE  source image for 'pull' (required for pull)
 #   DOWNLOADDIR        installer directory (default "download"; relative
-#                      paths resolve against this script's directory)
+#                      paths resolve against this script's directory; a
+#                      symlinked directory and a trailing / are fine)
 #   DOCKERDIR          build/config directory (default "docker")
 #   XILINXMAIL/XILINXLOGIN
 #                      required while building with the web installer .bin
@@ -72,6 +73,9 @@ fi
 test -z "${DOCKERDIR}"   && DOCKERDIR="docker"
 test -z "${DOWNLOADDIR}" && DOWNLOADDIR="download"
 case "${DOWNLOADDIR}" in /*) ;; *) DOWNLOADDIR="${TOPDIR}/${DOWNLOADDIR}" ;; esac
+## drop any trailing slash: every use site appends exactly one, which find
+## and docker --build-context need to traverse a symlinked installer dir
+DOWNLOADDIR="${DOWNLOADDIR%/}"
 
 DOCKERFILE="${TOPDIR}/${DOCKERDIR}/Dockerfile"
 [ -f "${DOCKERFILE}" ] || die "Dockerfile not found at ${DOCKERFILE}"
