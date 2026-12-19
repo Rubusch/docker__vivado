@@ -12,7 +12,13 @@ die()
 ## MAIN
 if [ -d ".git" ]; then
 	if [ "main" = "$( git rev-parse --abbrev-ref HEAD )" ]; then
-		die "THIS IS MAIN, PLEASE CHANGE TO ONE OF THE GIT BRANCHES"
+		RELEASES="$( git branch -r --format='%(refname:strip=3)' | grep '^xilinx-' | sort -V )"
+		echo "This is 'main': it only documents the repository."
+		echo "Each AMD release lives on its own branch:"
+		echo "$RELEASES" | sed 's/^/  /'
+		echo "Switch to one, e.g.:"
+		echo "  git switch $( echo "$RELEASES" | tail -n 1 )"
+		exit 1
 	fi
 fi
 
