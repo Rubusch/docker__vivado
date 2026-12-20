@@ -258,7 +258,8 @@ cat << 'EXP220' > /tmp/220.exp
 set timeout -1
 match_max 100000
 spawn ./xsetup -b AuthTokenGen
-expect -re "E-mail Address:"
+## 2020.1 asks "User ID:"; newer xsetup generations ask "E-mail Address:"
+expect -re "User ID:|E-mail Address:"
 send -- "$env(XILINXMAIL)\r"
 expect -re "Password:"
 send -- "$env(XILINXLOGIN)\r"
