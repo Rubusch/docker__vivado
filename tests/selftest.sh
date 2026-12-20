@@ -142,6 +142,11 @@ level_static() {
     grep -q 'plnx-shim/less' docker/Dockerfile \
         && pass "Dockerfile: license pager less shimmed to cat (pty-safety)" \
         || fail "Dockerfile: license pager shim" "less->cat shim missing (less deadlocks expect on a pty)"
+    # the 2020.1 AuthTokenGen prompt is "User ID:"; answering only
+    # "E-mail Address:" (newer xsetup generations) hangs the build
+    sed -n "/<< *'EXP220'/,/^EXP220\$/p" docker/Dockerfile | grep -q 'User ID' \
+        && pass "Dockerfile: EXP220 answers the 2020.1 'User ID:' prompt" \
+        || fail "Dockerfile: EXP220 User ID prompt" "AuthTokenGen would wait forever on 2020.1"
     grep -q 'settings.sh" ]; then' docker/Dockerfile \
         && pass "Dockerfile: post-PetaLinux-install settings.sh assertion" \
         || fail "Dockerfile: post-install assertion" "partial PetaLinux tree would ship silently"
