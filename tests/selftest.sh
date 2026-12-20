@@ -128,6 +128,24 @@ level_static() {
         && pass "Dockerfile: entrypoint/env COPY present" \
         || fail "Dockerfile" "entrypoint or xilinx-env COPY missing"
 
+    # expect drivers must wait out the silent installer phases: expect's
+    # 10 s default once silently truncated the PetaLinux install to a
+    # partial tree (expect still exited 0). Every heredoc needs -1.
+    local exp
+    for exp in EXP100 EXP210 EXP220; do
+        if sed -n "/<< *'${exp}'/,/^${exp}\$/p" docker/Dockerfile | grep -q 'set timeout -1'; then
+            pass "expect ${exp}: sets 'set timeout -1'"
+        else
+            fail "expect ${exp}: sets 'set timeout -1'" "silent installer phases would time out"
+        fi
+    done
+    grep -q 'plnx-shim/less' docker/Dockerfile \
+        && pass "Dockerfile: license pager less shimmed to cat (pty-safety)" \
+        || fail "Dockerfile: license pager shim" "less->cat shim missing (less deadlocks expect on a pty)"
+    grep -q 'settings.sh" ]; then' docker/Dockerfile \
+        && pass "Dockerfile: post-PetaLinux-install settings.sh assertion" \
+        || fail "Dockerfile: post-install assertion" "partial PetaLinux tree would ship silently"
+
     # runtime user model contract (revision dev-2026-12-16-1):
     # generic baked user, root entrypoint + setpriv handover, distrobox fixes
     grep -Eq '^ARG USER=xilinx DOXXXER_UID=1000 DOXXXER_GID=1000$' docker/Dockerfile \
@@ -293,7 +311,9 @@ level_mock() {
     expect_rc "petalinux: settings.sh installed" 0 \
         run_mock test -f "/tools/petalinux/${VERSION}/settings.sh"
     expect_rc "petalinux: tools available after env source" 0 \
-        run_mock bash -c ". /usr/local/etc/xilinx-env.sh && command -v petalinux-config >/dev/null && [ -n \"\${PETALINUX}\" ]"
+        run_mock bash -c ". /usr/local/etc/xilinx-env.sh && command -v petalinux-config >/dev/null && command -v petalinux-create >/dev/null && [ -n \"\${PETALINUX}\" ]"
+    expect_out "petalinux: stub tool runs" "petalinux-create (mock installer stub)" \
+        run_mock bash -c ". /usr/local/etc/xilinx-env.sh && petalinux-create"
 
     # ---- runtime user model (entrypoint provisioning + setpriv) ----
     # default through setup.sh: host identity, provisioned per start
@@ -409,6 +429,7 @@ level_image() {
     expect_rc "doctor" 0 ./setup.sh doctor
     expect_rc "exec: vivado -version" 0 env VIVADO_IMAGE="${IMAGE}" "${EXEC_BIN}" 'vivado -version'
     expect_rc "exec: xsdb resolves" 0 env VIVADO_IMAGE="${IMAGE}" "${EXEC_BIN}" 'command -v xsdb >/dev/null'
+    expect_rc "exec: petalinux-create resolves" 0 env VIVADO_IMAGE="${IMAGE}" "${EXEC_BIN}" 'command -v petalinux-create >/dev/null'
 
     local rev silent
     rev="$(docker image inspect "${IMAGE}" -f "{{index .Config.Labels \"org.opencontainers.image.revision\"}}" 2>/dev/null || true)"

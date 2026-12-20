@@ -39,22 +39,22 @@ chmod +x "${OUTDIR}/payload/xsetup"
 
 ## Stub PetaLinux installer: this branch's Dockerfile runs the real
 ## petalinux .run through expect/100.exp, so the stub must reproduce the
-## prompt sequence (Press Enter -> three " > " license prompts (EULA,
-## WebTalk, Third Party) with q/y per agreement, then the two "Please
-## input" install confirmations) and then create the install tree
-## (settings.sh, bin/) the image and loader expect. The installer is
+## prompt protocol: one `read -p` prompt per license agreement (the real
+## installer pages via `less`, which the Dockerfile shims to cat), then
+## the two "Please input" install confirmations, and finally create the
+## install tree (settings.sh, bin/) the image and loader expect. Prompts
+## and answers alternate like the real script does, so the expect pattern
+## loop drives it without any byte-count lockstep. The installer is
 ## spawned as "--log <logfile> --dir <target>" and asks no SDK-directory
-## question. The sends of 100.exp are not gated by its expects, so the
-## stub answers in lockstep: print one prompt, absorb exactly the bytes
-## expect sends before the next prompt, print the next. Raw byte reads
-## (stty -icanon min 1) are required because one send is a bare "q"
-## without a newline.
+## question. The install phase sleeps longer than expect's 10 s default
+## timeout: if `set timeout -1` ever disappears from 100.exp again, the
+## mock build fails loudly instead of baking a partial tree silently.
 PL_RUN="${OUTDIR}/petalinux-v${PLVERSION}-final-installer.run"
 cat > "${PL_RUN}" <<'EOF'
 #!/bin/sh
 # petalinux stub installer - satisfies the Dockerfile expect(100.exp) flow.
-# Lockstep variant, see the note in make-fixture-tar.sh. Honour
-# --log <logfile> --dir <target>.
+# Prompt protocol mirrors the real 2020.1 .run; see the note in
+# make-fixture-tar.sh. Honour --log <logfile> --dir <target>.
 set -e
 LOG=""
 TARGET=""
@@ -66,36 +66,42 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "${TARGET}" ] || { echo "usage: $0 [--log <file>] --dir <target>" >&2; exit 1; }
-stty -icanon -echo min 1 2>/dev/null || true
-
-absorb() {
-    dd bs=1 count="${1}" >/dev/null 2>&1 || true
-}
+stty -echo 2>/dev/null || true
 
 echo "PetaLinux tool installer (stub)"
 echo "Press Enter to display the license agreements"
-absorb 3   # \r and q\r
-echo "Xilinx End User License Agreement (stub) > "
-absorb 4   # y\r and q\r
-echo "WebTalk Terms and Conditions (stub) > "
-absorb 3   # y\r and q (no trailing CR before the third license prompt)
-echo "Third Party License Agreement (stub) > "
-absorb 2   # y\r accepting the third agreement
-echo "Please input \"y\" to proceed the installation, \"n\" to exit otherwise:"
-absorb 2   # y\r for the install prompt
-echo "Please input \"y\" to continue to install PetaLinux in that directory?"
-if [ -n "${LOG}" ]; then echo "stub log: ${LOG}"; fi
+read -r _ack || exit 1
+for f in "Xilinx End User License Agreement" \
+         "Webtalk Terms and Conditions" \
+         "Third Party End User License Agreement"; do
+    printf 'Do you accept %s? [y/N] > ' "${f}"
+    read -r accept || exit 1
+    case "${accept}" in
+        [yY]*) ;;
+        *) echo; echo "stub: license not accepted: <<${accept}>>"; exit 255 ;;
+    esac
+done
+printf 'Please input "y" to proceed the installation, "n" to exit otherwise: '
+read -r accept || exit 1
+printf 'Please input "y" to continue to install PetaLinux in that directory? '
+read -r accept || exit 1
+
+## silent install phase (see the sleep rationale above)
+sleep "${MOCK_INSTALL_DELAY:-12}"
+[ -n "${LOG}" ] && echo "stub log: ${LOG}"
 
 mkdir -p "${TARGET}/bin"
 cat > "${TARGET}/settings.sh" <<'SETTINGS'
 export PETALINUX="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export PATH="${PETALINUX}/bin:${PATH}"
 SETTINGS
-cat > "${TARGET}/bin/petalinux-config" <<'TOOL'
+for tool in petalinux-config petalinux-create petalinux-build; do
+    cat > "${TARGET}/bin/${tool}" <<TOOL
 #!/bin/sh
-echo "petalinux-config (mock installer stub)"
+echo "${tool} (mock installer stub)"
 TOOL
-chmod 755 "${TARGET}/bin/petalinux-config"
+    chmod 755 "${TARGET}/bin/${tool}"
+done
 echo "Stub PetaLinux installation complete: ${TARGET}"
 exit 0
 EOF
