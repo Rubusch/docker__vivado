@@ -339,6 +339,7 @@ cmd_doctor() {
             . "$(echo /tools/Xilinx/*/Vivado/settings64.sh | cut -d" " -f1)" 2>/dev/null
         command -v vivado >/dev/null 2>&1 && echo "VIVADO=$(command -v vivado)"
         command -v xsdb   >/dev/null 2>&1 && echo "XSDB=1"
+        command -v petalinux-create >/dev/null 2>&1 && echo "PLNXCREATE=1"
     ' 2>/dev/null)" || true
 
     if printf '%s\n' "${probe}" | grep -q '^SETPRIV=1$'; then
@@ -372,6 +373,12 @@ cmd_doctor() {
         fi
     else
         report FAIL "vivado not on PATH after environment load"
+        rc=1
+    fi
+    if printf '%s\n' "${probe}" | grep -q '^PLNXCREATE=1$'; then
+        report OK "petalinux-create on PATH (PetaLinux environment loads)"
+    else
+        report FAIL "petalinux-create not on PATH (PetaLinux missing or half-installed)"
         rc=1
     fi
 
