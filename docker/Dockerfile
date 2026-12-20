@@ -191,42 +191,47 @@ cd /tmp
 mkdir -p /tools/petalinux/${XILINXVERSION}
 chown -R "${USER}":"${USER}" /tools/petalinux/${XILINXVERSION}
 
+## The .run pages each license through `less`. On the BuildKit pty that
+## pager waits for keystrokes at its ":" prompt (the byte-count dance this
+## script used to do is TERM-sensitive and deadlocked), while a fixed
+## expect timeout silently kills the multi-minute silent extraction and
+## bakes a partial tree in with rc 0. Shim `less` to cat for this call
+## only, so the flow is pure read prompts, answer them by pattern, and
+## let `set timeout -1` cover the long silent phases (wait for eof only).
+mkdir -p /tmp/plnx-shim
+printf '#!/bin/sh\ncat "$@"\n' > /tmp/plnx-shim/less
+chmod 755 /tmp/plnx-shim/less
+
 cat << 'EXP100' > /tmp/100.exp
+#!/usr/bin/expect -f
+set timeout -1
 set INSTALLER [lindex $argv 0]
 set DIR [lindex $argv 1]
+log_user 0
 spawn $INSTALLER --log /tmp/petalinux_installation_log --dir $DIR
 match_max 100000
-
-## preamble
-expect -re ".*Press Enter to display the license agreements.*"
-send -- "\r"
-
-## Xilinx End User License Agreement
-send -- "q\r"
-expect -re ".* > "
-send -- "y\r"
-
-## WebTalk Terms and Conditions
-send -- "q\r"
-expect -re ".* > "
-send -- "y\r"
-
-## Third Party License Agreement
-send -- "q"
-expect -re ".* > "
-send -- "y\r"
-
-## install?
-expect -re ".*Please input \"y\" to proceed the installation, \"n\" to exit otherwise:"
-send -- "y\r"
-
-## really sure?
-expect -re ".*Please input \"y\" to continue to install PetaLinux in that directory?.*"
-send -- "y\r"
-expect eof
+expect {
+    -re {Press Enter to display the license agreements}    { send -- "\r"; exp_continue }
+    -re {\[y/N\] > }                         { send -- "y\r"; exp_continue }
+    -re {Please input "y" to proceed the installation}     { send -- "y\r"; exp_continue }
+    -re {continue to install PetaLinux in that directory}  { send -- "y\r"; exp_continue }
+    eof
+}
+catch wait result
+set rc [lindex $result 3]
+puts "petalinux installer exit code: ${rc}"
+exit $rc
 EXP100
-su -m "${USER}" -c "expect /tmp/100.exp ${PETALINUX_BIN} /tools/petalinux/${XILINXVERSION}"
-rm -f /tmp/100.exp
+su -m "${USER}" -c "PATH=/tmp/plnx-shim:\$PATH expect /tmp/100.exp ${PETALINUX_BIN} /tools/petalinux/${XILINXVERSION}"
+rm -rf /tmp/plnx-shim /tmp/100.exp
+## fail fast: the historical failure was a half-installed tree accepted
+## with rc 0 (no settings.sh, petalinux-* missing at runtime)
+if [ ! -f "/tools/petalinux/${XILINXVERSION}/settings.sh" ]; then
+    echo "FATAL: PetaLinux install left no settings.sh under /tools/petalinux/${XILINXVERSION}:"
+    ls -la "/tools/petalinux/${XILINXVERSION}" 2>/dev/null | head -20 || true
+    tail -n 20 /tmp/petalinux_installation_log 2>/dev/null || true
+    exit 1
+fi
 
 INSTALLER_BIN=$(find /mnt/installer -name "Xilinx_Unified_${XILINXVERSION}_*_Lin64.bin" | head -n 1)
 if [ -z "$INSTALLER_BIN" ]; then
@@ -238,6 +243,8 @@ fi
 cd /tmp/extracted_xsetup
 
 cat << 'EXP210' > /tmp/210.exp
+#!/usr/bin/expect -f
+set timeout -1
 match_max 100000
 spawn ./xsetup -b ConfigGen
 expect -re "Please choose:"
@@ -247,6 +254,8 @@ EXP210
 su -m "${USER}" -c 'expect /tmp/210.exp'
 
 cat << 'EXP220' > /tmp/220.exp
+#!/usr/bin/expect -f
+set timeout -1
 match_max 100000
 spawn ./xsetup -b AuthTokenGen
 expect -re "E-mail Address:"
@@ -273,6 +282,14 @@ pkill -9 -f "java" || true
 pkill -9 -f "disne" || true
 pkill -9 -f "xreg" || true
 sleep 2
+
+## fail fast: the pkills above tolerate a hanging installer; a half-written
+## /tools/Xilinx (no settings64.sh) must abort the build, not ship silently
+if ! find /tools/Xilinx -maxdepth 4 -type f -name settings64.sh 2>/dev/null | grep -q .; then
+    echo "FATAL: Vivado/Vitis install incomplete (no settings64.sh under /tools/Xilinx):"
+    ls -la /tools/Xilinx 2>/dev/null | head -20 || true
+    exit 1
+fi
 
 ## Xilnix y2k patch
 ## https://support.xilinx.com/s/article/76960?language=en_US
@@ -349,7 +366,7 @@ COPY --chmod=0644 zz-xilinx-env.sh /etc/profile.d/zz-xilinx-env.sh
 ## changes; checked by setup.sh doctor.
 LABEL org.opencontainers.image.title="vivado-${XILINXVERSION}" \
       org.opencontainers.image.version="${XILINXVERSION}" \
-      org.opencontainers.image.revision="dev-2026-12-17-1"
+      org.opencontainers.image.revision="dev-2026-12-20-1"
 
 COPY xilinx-env /usr/local/etc/xilinx-env.sh
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
